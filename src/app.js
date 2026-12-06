@@ -672,7 +672,18 @@ function init() {
   $("#installBtn").addEventListener("click", async () => { if (deferredInstall) { deferredInstall.prompt(); deferredInstall = null; $("#installBtn").hidden = true; } });
 
   if (S.prefs.midi) connectMidi(false);     // reconnect without asking again
-  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    // when a new version takes over, reload once so the new files are used right away
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloaded) return;
+      if (window.Studio && Studio.playing()) return;      // don't cut a take; the next start picks it up
+      reloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => r.update()).catch(() => {});
+  }
 }
 
 window.__app = S;
