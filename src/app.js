@@ -2,7 +2,7 @@
 /* BeatStep Synth: tablet app. Sound engine and visualizer are shared with
    BeatStep Bridge for Windows (synth-engine.js, visualizer.js). */
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const L = window.SynthLib;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -52,7 +52,7 @@ function mergeState(saved) {
   if (!L.MELODY_PRESETS[d.melody.preset]) d.melody.preset = "handpan";
   if (!L.DRUM_KITS[d.drums.kit]) d.drums.kit = "electronic";
   if (!L.SCALES[d.hand.scale]) d.hand.scale = "kurd";
-  return d;
+  return L.ensureAdv(d);
 }
 let saveT = null;
 const save = () => { clearTimeout(saveT); saveT = setTimeout(() => store(KEY_STATE, S.state), 400); };
@@ -69,6 +69,7 @@ async function startAudio() {
     S.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
     S.engine = new L.SynthEngine(S.ctx, S.state);
     S.engine.onNote = onEngineNote;
+    S.engine.onNoteOff = (inst, info) => setTimeout(() => S.viz.noteOff(inst, info), Math.max(0, (info.t - S.ctx.currentTime) * 1000));
     S.viz.attach(S.ctx, S.engine.clipper);
   }
   if (S.ctx.state !== "running") { try { await S.ctx.resume(); } catch { /* needs a gesture */ } }
@@ -196,18 +197,21 @@ function buildKeys() {
 
 function setupPlay() {
   buildHandpan(); buildPads(); buildKeys(); buildKitChips();
-  playSurface($("#handpan"), "button", (b, e) => { if (ready()) S.engine.handHit(+b.dataset.i, velocity(e, 85 + Math.round(Math.random() * 20)), now()); }, null, true);
-  playSurface($("#pads"), "button", (b, e) => { if (ready()) S.engine.drumHit(+b.dataset.i, velocity(e, 110), now()); }, null, false);
+  playSurface($("#handpan"), "button", (b, e) => { if (!ready()) return; const v = velocity(e, 85 + Math.round(Math.random() * 20)); S.engine.handHit(+b.dataset.i, v, now()); Studio.input("hand", true, +b.dataset.i, v); }, null, true);
+  playSurface($("#pads"), "button", (b, e) => { if (!ready()) return; const v = velocity(e, 110); S.engine.drumHit(+b.dataset.i, v, now()); Studio.input("drums", true, +b.dataset.i, v); }, null, false);
   playSurface($("#keys"), ".w, .b", (k, e) => {
     if (!ready()) return;
     const n = +k.dataset.n - (S.keyTarget === "bass" ? 24 : 0);
     k.classList.add("on");
-    k._n = n;
-    S.keyTarget === "bass" ? S.engine.bassOn(n, velocity(e, 100), now()) : S.engine.melodyOn(n, velocity(e, 100), now());
+    k._n = n; k._t = S.keyTarget;
+    const v = velocity(e, 100);
+    k._t === "bass" ? S.engine.bassOn(n, v, now()) : S.engine.melodyOn(n, v, now());
+    Studio.input(k._t, true, n, v);
   }, k => {
     k.classList.remove("on");
     if (!S.engine || k._n === undefined) return;
-    S.keyTarget === "bass" ? S.engine.bassOff(k._n, now()) : S.engine.melodyOff(k._n, now());
+    k._t === "bass" ? S.engine.bassOff(k._n, now()) : S.engine.melodyOff(k._n, now());
+    Studio.input(k._t, false, k._n, 0);
   }, true);
   for (const b of $$(".seg button")) b.addEventListener("click", () => {
     S.keyTarget = b.dataset.target;
@@ -226,8 +230,9 @@ function buildKitChips() {
 }
 
 /* ============================================================== knobs */
-function makeKnob(path, hwIndex) {
-  const [inst, key] = path.split(".");
+/* Generic dial: works in 0..1, the caller maps to real units.
+   o = { label, aria, get01, set01, text, onReset, hw, small, isAuto } */
+function knobWidget(o) {
   const R = 24, C = 32, START = 225, SWEEP = 270, NS = "http://www.w3.org/2000/svg";
   const polar = deg => { const r = (deg - 90) * Math.PI / 180; return [C + R * Math.cos(r), C + R * Math.sin(r)]; };
   const arcPath = (a0, a1) => { const [x0, y0] = polar(a0), [x1, y1] = polar(a1); return `M ${x0} ${y0} A ${R} ${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
@@ -238,40 +243,55 @@ function makeKnob(path, hwIndex) {
   const arc = mk("path", { class: "arc", fill: "none", "stroke-width": 5, "stroke-linecap": "round" });
   mk("circle", { class: "cap-dial", cx: C, cy: C, r: 17, "stroke-width": 1 });
   const tick = mk("line", { class: "tick", "stroke-width": 3, "stroke-linecap": "round" });
-  const dial = el("div", { class: "dialw", role: "slider", tabindex: "0", "aria-label": `${cap(inst)} ${LABELS[key]}`, "aria-valuemin": "0", "aria-valuemax": "100" });
+  const dial = el("div", { class: "dialw", role: "slider", tabindex: "0", "aria-label": o.aria || o.label, "aria-valuemin": "0", "aria-valuemax": "100" });
   dial.append(svg);
   const val = el("span", { class: "val" });
-  const hw = hwIndex >= 0 ? el("span", { class: "hw", text: `K${hwIndex + 1}` }) : null;
-  const root = el("div", { class: "kn" }, dial, el("span", { class: "lbl", text: LABELS[key] }), val, hw);
-  const get = () => S.state[inst][key];
+  const hw = el("span", { class: "hw", text: o.hw || "" });
+  hw.hidden = !o.hw;
+  const root = el("div", { class: `kn${o.small ? " small" : ""}` }, dial, el("span", { class: "lbl", text: o.label }), val, hw);
   const render = () => {
-    const v = get(), a = START + SWEEP * v;
-    arc.setAttribute("d", v > 0.004 ? arcPath(START, a) : "");
+    const v = Math.max(0, Math.min(1, o.get01())), a = START + SWEEP * v;
+    if (o.bipolar) { const mid = START + SWEEP / 2; arc.setAttribute("d", Math.abs(a - mid) > 1 ? arcPath(Math.min(a, mid), Math.max(a, mid)) : ""); }
+    else arc.setAttribute("d", v > 0.004 ? arcPath(START, a) : "");
     const r1 = (a - 90) * Math.PI / 180;
     tick.setAttribute("x1", C + 7 * Math.cos(r1)); tick.setAttribute("y1", C + 7 * Math.sin(r1));
     tick.setAttribute("x2", C + 15 * Math.cos(r1)); tick.setAttribute("y2", C + 15 * Math.sin(r1));
-    val.textContent = Math.round(v * 100);
+    const txt = o.text ? o.text() : String(Math.round(v * 100));
+    val.textContent = txt;
+    root.classList.toggle("auto", !!(o.isAuto && o.isAuto()));
     dial.setAttribute("aria-valuenow", String(Math.round(v * 100)));
+    dial.setAttribute("aria-valuetext", txt);
   };
   const set = (v, fromHw) => {
-    S.state[inst][key] = Math.max(0, Math.min(1, v));
-    render(); apply(inst); save();
+    o.set01(Math.max(0, Math.min(1, v)));
+    render();
     if (fromHw) { root.classList.add("moved"); clearTimeout(root._t); root._t = setTimeout(() => root.classList.remove("moved"), 300); }
   };
   let drag = null;
-  dial.addEventListener("pointerdown", e => { e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { y: e.clientY, v: get() }; });
-  dial.addEventListener("pointermove", e => { if (drag) set(drag.v + (drag.y - e.clientY) * 0.006); });
+  dial.addEventListener("pointerdown", e => { e.preventDefault(); dial.setPointerCapture(e.pointerId); drag = { y: e.clientY, v: o.get01(), fine: e.shiftKey }; });
+  dial.addEventListener("pointermove", e => { if (drag) set(drag.v + (drag.y - e.clientY) * (drag.fine ? 0.0015 : 0.006)); });
   dial.addEventListener("pointerup", () => { drag = null; });
   dial.addEventListener("pointercancel", () => { drag = null; });
-  dial.addEventListener("wheel", e => { e.preventDefault(); set(get() - Math.sign(e.deltaY) * 0.03); }, { passive: false });
-  dial.addEventListener("dblclick", () => set(presetDefault(inst, key)));
+  dial.addEventListener("wheel", e => { e.preventDefault(); set(o.get01() - Math.sign(e.deltaY) * 0.03); }, { passive: false });
+  dial.addEventListener("dblclick", () => { if (o.onReset) { o.onReset(); render(); } });
   dial.addEventListener("keydown", e => {
     const step = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02 }[e.key];
-    if (step !== undefined) { e.preventDefault(); set(get() + step); }
+    if (step !== undefined) { e.preventDefault(); set(o.get01() + step); }
   });
   render();
-  S.knobs[path] = { root, render, set, hw, inst, key };
-  return root;
+  return { root, render, set, hw, get01: o.get01 };
+}
+
+function makeKnob(path, hwIndex) {
+  const [inst, key] = path.split(".");
+  const w = knobWidget({
+    label: LABELS[key], aria: `${cap(inst)} ${LABELS[key]}`, hw: hwIndex >= 0 ? `K${hwIndex + 1}` : "",
+    get01: () => S.state[inst][key],
+    set01: v => { S.state[inst][key] = v; apply(inst); save(); if (inst === "master" || key === "space") refreshAdvanced(); },
+    onReset: () => { S.state[inst][key] = presetDefault(inst, key); apply(inst); save(); },
+  });
+  S.knobs[path] = { ...w, inst, key };
+  return w.root;
 }
 function presetDefault(inst, key) {
   if (inst === "bass") return L.BASS_PRESETS[S.state.bass.preset].macros[key];
@@ -304,8 +324,13 @@ function buildPresetChips() {
   for (const [inst, [presets, field]] of Object.entries(sets)) {
     const box = $(`#card-${inst} .presets`);
     box.replaceChildren();
+    const custom = S.state[inst].voice && S.state[inst].voice.on;
     for (const [key, p] of Object.entries(presets)) {
-      box.append(el("button", { type: "button", role: "radio", "aria-checked": String(S.state[inst][field] === key), onclick: () => choosePreset(inst, field, key) }, p.name));
+      box.append(el("button", { type: "button", role: "radio", "aria-checked": String(!custom && S.state[inst][field] === key), onclick: () => choosePreset(inst, field, key) }, p.name));
+    }
+    if (S.state[inst].voice) {
+      box.append(el("button", { type: "button", role: "radio", class: "custom", "aria-checked": String(!!custom), title: "Your own synth sound, edited in Advanced",
+        onclick: () => { S.state[inst].voice.on = true; apply(inst); save(); buildPresetChips(); refreshAdvanced(); auditionInst(inst); } }, "Custom"));
     }
   }
 }
@@ -313,10 +338,16 @@ function buildPresetChips() {
 function choosePreset(inst, field, key) {
   const macros = inst === "bass" ? L.BASS_PRESETS[key].macros : inst === "melody" ? L.MELODY_PRESETS[key].macros : L.KIT_MACROS[key];
   Object.assign(S.state[inst], { [field]: key, ...macros });
+  if (S.state[inst].voice) S.state[inst].voice.on = false;
   apply(inst); save();
   buildPresetChips();
   if (inst === "drums") { buildPads(); buildKitChips(); }
   for (const w of Object.values(S.knobs)) if (w.inst === inst) w.render();
+  if (S.prefs.soundMode === "advanced") renderAdvanced();
+  auditionInst(inst);
+}
+
+function auditionInst(inst) {
   if (ready()) {
     const e = S.engine, t = now() + 0.01;
     if (inst === "bass") { e.bassOn(38, 110, t); e.bassOff(38, t + 0.35); }
@@ -328,16 +359,38 @@ function choosePreset(inst, field, key) {
 /* ========================================================= visualizer */
 function setupViz() {
   S.viz = new Visualizer($("#viz"));
+  const box = $("#vizModes");
+  for (const [k, label] of window.VIZ_MODES) box.append(el("button", { type: "button", role: "radio", "data-mode": k, "aria-checked": "false" }, label));
   const setMode = m => {
-    S.viz.setMode(m); S.state.viz = m;
-    $$(".viz-bar .chips button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === m)));
+    S.viz.setMode(m); S.state.viz = S.viz.mode;
+    $$("#vizModes button").forEach(b => b.setAttribute("aria-checked", String(b.dataset.mode === S.viz.mode)));
   };
-  $$(".viz-bar .chips button").forEach(b => b.addEventListener("click", () => { setMode(b.dataset.mode); save(); }));
+  $$("#vizModes button").forEach(b => b.addEventListener("click", () => { setMode(b.dataset.mode); save(); }));
+  const o = Object.assign({ theme: "ember", gain: 0, hud: true }, S.prefs.vizOpts || {});
+  const setOpts = patch => {
+    Object.assign(o, patch);
+    S.viz.setOptions(o);
+    S.prefs.vizOpts = o; store(KEY_PREFS, S.prefs);
+    const T = window.VIZ_THEMES[o.theme];
+    $("#vizLegend").replaceChildren(...[["bass", "Bass"], ["melody", "Melody"], ["hand", "Handpan"], ["drums", "Drums"]]
+      .map(([k, n]) => el("span", { style: `--c:rgb(${T[k].join(",")})` }, n)));
+    $("#vizHud").setAttribute("aria-pressed", String(!!o.hud));
+  };
+  $("#vizTheme").value = o.theme;
+  $("#vizTheme").addEventListener("change", e => setOpts({ theme: e.target.value }));
+  $("#vizGain").value = String(o.gain);
+  $("#vizGain").addEventListener("input", e => setOpts({ gain: +e.target.value }));
+  $("#vizHud").addEventListener("click", () => setOpts({ hud: !o.hud }));
+  setOpts({});
   setMode(S.state.viz || "rings");
   const full = () => document.fullscreenElement ? document.exitFullscreen() : $("#view-viz").requestFullscreen?.().catch(() => {});
   $("#vizFull").addEventListener("click", full);
   $("#viz").addEventListener("dblclick", full);
   document.addEventListener("fullscreenchange", () => { $("#vizFull").textContent = document.fullscreenElement ? "Exit full screen" : "Full screen"; });
+  setInterval(() => {
+    const bpm = (window.Studio && Studio.playing()) ? Studio.song().bpm : clock.bpm || (window.Studio ? Studio.song().bpm : 0);
+    S.viz.info = { bpm, pos: window.Studio && Studio.playing() ? Studio.posText() : "" };
+  }, 200);
 }
 
 /* =============================================================== MIDI */
@@ -347,8 +400,8 @@ function handleMidi(d) {
   if (!d || !d.length) return;
   const st = d[0];
   if (st === 0xF8) return onClock();
-  if (st === 0xFA || st === 0xFB) { clock.ticks = []; return; }
-  if (st === 0xFC) { S.engine && S.engine.releaseAll(); return; }
+  if (st === 0xFA || st === 0xFB) { clock.ticks = []; Studio.external(st); return; }
+  if (st === 0xFC) { if (Studio.playing() && Studio.song().followExt) Studio.external(st); else S.engine && S.engine.releaseAll(); return; }
   if (st >= 0xF0) return;
   const type = st & 0xF0, ch = (st & 0x0F) + 1;
   if (type === 0xB0) return onCC(ch, d[1], d[2]);
@@ -358,13 +411,14 @@ function handleMidi(d) {
   if (!S.engine) { if (vel) $("#startOverlay").hidden = false; return; }
   ready();
   const r = S.state.routing, t = now();
-  if (ch === r.bass) return vel ? S.engine.bassOn(note, vel, t) : S.engine.bassOff(note, t);
-  if (ch === r.melody) return vel ? S.engine.melodyOn(note, vel, t) : S.engine.melodyOff(note, t);
-  if (ch === r.drums) { if (vel) S.engine.drumHit(note - 36, vel, t); return; }
+  if (ch === r.bass) { vel ? S.engine.bassOn(note, vel, t) : S.engine.bassOff(note, t); return Studio.input("bass", !!vel, note, vel); }
+  if (ch === r.melody) { vel ? S.engine.melodyOn(note, vel, t) : S.engine.melodyOff(note, t); return Studio.input("melody", !!vel, note, vel); }
+  if (ch === r.drums) { if (vel) { S.engine.drumHit(note - 36, vel, t); Studio.input("drums", true, (((note - 36) % 16) + 16) % 16, vel); } return; }
   if ((r.hand === 0 || ch === r.hand) && vel) {
     const id = `note:${ch}:${note}`;
     const idx = S.map.pads[id] ?? (((note - 36) % 16) + 16) % 16;
     S.engine.handHit(idx, vel, t);
+    Studio.input("hand", true, idx, vel);
   }
 }
 
@@ -374,7 +428,9 @@ function onCC(ch, num, val) {
   if (num === 123 || num === 120) { S.engine && S.engine.panic(); return; }
   const k = S.map.knobs.findIndex(m => m && m.midi === id);
   if (k < 0) return;
-  const m = S.map.knobs[k], w = S.knobs[HW[k]];
+  const m = S.map.knobs[k];
+  if (S.prefs.advHw && S.prefs.soundMode === "advanced" && S.prefs.view === "sound" && advKnobCC(k, m, val)) return;
+  const w = S.knobs[HW[k]];
   if (!w) return;
   if (m.mode === "absolute") return w.set(val / 127, true);
   let delta = m.mode === "relative_64" ? val - 64 : m.mode === "relative_2c" ? (val < 64 ? val : val - 128) : ((val & 64) ? -(val & 63) : (val & 63));
@@ -396,6 +452,7 @@ function onClock() {
       chip.hidden = false;
       chip.textContent = `${Math.round(clock.bpm)} BPM`;
       S.engine && S.engine.setTempo(clock.bpm);
+      Studio.externalTempo(clock.bpm);
     }
   }
 }
@@ -529,6 +586,7 @@ function setupRouting() {
 function toggleDemo() { S.demo ? stopDemo() : startDemo(); }
 async function startDemo() {
   await startAudio();
+  if (Studio.playing()) Studio.stop(true);
   if (!S.engine) return;
   const bpm = clock.bpm || L.DEMO.bpm, stepDur = 60 / bpm / 4;
   S.engine.setTempo(bpm);
@@ -554,6 +612,17 @@ function stopDemo() {
   $("#demoBtn").textContent = "Demo";
 }
 
+/* a whole new set of sounds (opening a project) */
+function replaceSound(state) {
+  S.state = mergeState(state);
+  if (S.engine) { S.engine.state = S.state; S.engine.applyAll(); }
+  buildPresetChips(); buildPads(); buildKitChips(); buildHandpan();
+  for (const w of Object.values(S.knobs)) w.render();
+  $("#scaleSel").value = S.state.hand.scale; $("#rootSel").value = String(S.state.hand.root);
+  if (S.prefs.soundMode === "advanced") renderAdvanced();
+  save();
+}
+
 /* ================================================================ misc */
 function toast(msg, kind = "") {
   const t = el("div", { class: `toast ${kind}`, role: kind === "err" ? "alert" : "status", text: msg });
@@ -566,6 +635,7 @@ function setupTabs() {
     $$(".tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.view === v)));
     $$(".view").forEach(s => { s.hidden = s.id !== `view-${v}`; });
     S.prefs.view = v; store(KEY_PREFS, S.prefs);
+    if (v === "studio") Studio.shown();
   };
   $$(".tabs button").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
   show(S.prefs.view || "play");
@@ -581,15 +651,17 @@ function init() {
   S.prefs = load(KEY_PREFS, {}) || {};
   $("#version").textContent = `Version ${VERSION}`;
   setupViz();
+  Studio.setup();
   setupTabs();
   setupPlay();
   setupSound();
+  setupAdvanced();
   setupRouting();
   renderMap();
 
   $("#startBtn").addEventListener("click", startAudio);
   $("#demoBtn").addEventListener("click", toggleDemo);
-  $("#panicBtn").addEventListener("click", () => { stopDemo(); S.engine && S.engine.panic(); });
+  $("#panicBtn").addEventListener("click", () => { stopDemo(); Studio.stop(true); S.engine && S.engine.panic(); });
   $("#connectBtn").addEventListener("click", () => connectMidi(true));
   $("#learnKnobs").addEventListener("click", () => { if (!S.midi) connectMidi(true); startLearn("knobs"); });
   $("#learnPads").addEventListener("click", () => { if (!S.midi) connectMidi(true); startLearn("pads"); });
@@ -604,4 +676,4 @@ function init() {
 }
 
 window.__app = S;
-init();
+window.addEventListener("DOMContentLoaded", init);

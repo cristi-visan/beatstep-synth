@@ -20,6 +20,7 @@
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button role="tab" type="button" data-view="play" aria-selected="true">Play</button>
+    <button role="tab" type="button" data-view="studio" aria-selected="false">Studio</button>
     <button role="tab" type="button" data-view="sound" aria-selected="false">Sound</button>
     <button role="tab" type="button" data-view="viz" aria-selected="false">Visualizer</button>
     <button role="tab" type="button" data-view="setup" aria-selected="false">Setup</button>
@@ -63,9 +64,100 @@
     </div>
   </section>
 
+  <!-- ============================== STUDIO ============================ -->
+  <section class="view studio" id="view-studio" role="tabpanel" hidden>
+    <div class="transport" role="toolbar" aria-label="Transport">
+      <button id="stToStart" class="btn tbtn" type="button" aria-label="Back to start" title="Back to start"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 5h2.5v14H5zM19 5v14L8.5 12z" fill="currentColor"/></svg></button>
+      <button id="stPlay" class="btn tbtn play" type="button" aria-label="Play" aria-pressed="false">▶</button>
+      <button id="stStop" class="btn tbtn" type="button" aria-label="Stop" title="Stop (tap twice: back to the start)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5" fill="currentColor"/></svg></button>
+      <button id="stRec" class="btn tbtn rec" type="button" aria-label="Record" aria-pressed="false" title="Record (R)"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></button>
+      <span id="stPos" class="pos" aria-live="off">1.1.1</span>
+      <div class="bpm"><button id="stBpmDown" class="btn small" type="button" aria-label="Slower">−</button><input id="stBpm" type="number" min="40" max="240" step="0.1" aria-label="Tempo in BPM"><span>BPM</span><button id="stBpmUp" class="btn small" type="button" aria-label="Faster">+</button></div>
+      <button id="stLoop" class="toggle" type="button" aria-pressed="true" title="Loop the marked bars (drag on the bar ruler to set them)">Loop</button>
+      <button id="stMetro" class="toggle" type="button" aria-pressed="false">Click</button>
+      <button id="stStep" class="toggle" type="button" aria-pressed="false" title="Step input: with the transport stopped, each note you play is written at the cursor">Step</button>
+      <span class="grow"></span>
+      <button id="stUndo" class="btn small" type="button" aria-label="Undo" title="Undo">↶</button>
+      <button id="stRedo" class="btn small" type="button" aria-label="Redo" title="Redo">↷</button>
+      <button id="stSongBtn" class="btn small" type="button">Song ▾</button>
+    </div>
+    <div class="arrange">
+      <div class="tracks"><div class="thead"><span>Tracks</span><span class="hint">M · S · ● rec</span></div><div id="stTracks"></div></div>
+      <canvas id="stArr" class="arr" aria-label="Song overview: tap a track to edit it, drag on the bar numbers to set the loop"></canvas>
+    </div>
+    <div class="roll-bar" role="toolbar" aria-label="Note editing">
+      <div class="seg" id="stTool" role="radiogroup" aria-label="Tool">
+        <button type="button" role="radio" data-tool="draw" aria-checked="true" title="Tap empty space to add a note, tap a note to delete it, drag to move, drag its end to resize">✎ Draw</button>
+        <button type="button" role="radio" data-tool="select" aria-checked="false" title="Drag to select a group of notes, then move or resize them together">⬚ Select</button>
+      </div>
+      <label class="field inline">Grid <select id="stGrid"><option value="1/4">1/4</option><option value="1/8">1/8</option><option value="1/16">1/16</option><option value="1/32">1/32</option><option value="1/8t">1/8 triplet</option><option value="1/16t">1/16 triplet</option></select></label>
+      <button id="stSnap" class="toggle" type="button" aria-pressed="true">Snap</button>
+      <button id="stFollow" class="toggle" type="button" aria-pressed="true" title="Scroll with the playhead">Follow</button>
+      <span class="sep"></span>
+      <button id="stZoomOut" class="btn small" type="button" aria-label="Zoom out">−</button>
+      <button id="stFit" class="btn small" type="button">Fit</button>
+      <button id="stZoomIn" class="btn small" type="button" aria-label="Zoom in">+</button>
+      <span class="sep"></span>
+      <button id="stSelAll" class="btn small" type="button">All</button>
+      <button id="stCopy" class="btn small" type="button">Copy</button>
+      <button id="stPaste" class="btn small" type="button" title="Paste at the playhead">Paste</button>
+      <button id="stDup" class="btn small" type="button" title="Repeat the selection right after itself">Duplicate</button>
+      <button id="stDel" class="btn small" type="button">Delete</button>
+      <span class="sep"></span>
+      <button id="stQuant" class="btn small" type="button" title="Snap the selection (or the whole track) to the grid">Quantize</button>
+      <button id="stLeft" class="btn small" type="button" aria-label="Earlier by one grid step">◀</button>
+      <button id="stRight" class="btn small" type="button" aria-label="Later by one grid step">▶</button>
+      <button id="stDown" class="btn small" type="button" aria-label="Down a semitone">♭</button>
+      <button id="stUp" class="btn small" type="button" aria-label="Up a semitone">♯</button>
+      <button id="stOctDown" class="btn small" type="button" aria-label="Down an octave">−8va</button>
+      <button id="stOctUp" class="btn small" type="button" aria-label="Up an octave">+8va</button>
+      <button id="stLegato" class="btn small" type="button" title="Stretch each note to the next one">Legato</button>
+      <button id="stHuman" class="btn small" type="button" title="Vary the velocities a little">Humanize</button>
+    </div>
+    <canvas id="stRoll" class="roll" aria-label="Piano roll for the selected track"></canvas>
+
+    <div id="stMenuPop" class="pop" hidden></div>
+    <div id="stSheet" class="sheet" hidden>
+      <div class="sheet-head"><h2>Song</h2><button id="soClose" class="btn small ghost" type="button">Close</button></div>
+      <div class="sheet-grid">
+        <label class="field">Name <input id="soName" type="text" maxlength="60"></label>
+        <label class="field">Length (bars) <input id="soBars" type="number" min="1" max="256"></label>
+        <label class="field">Swing <span class="row tight"><input id="soSwing" type="range" min="0" max="100"><span id="soSwingVal" class="hint">0%</span></span></label>
+      </div>
+      <h3>Recording</h3>
+      <div class="sheet-grid">
+        <label class="field">When notes already exist <select id="soRecMode"><option value="overdub">Overdub: add to them</option><option value="replace">Replace: clear as it records</option></select></label>
+        <label class="field">Quantize while recording <select id="soRecQ"><option value="off">Off (as played)</option><option value="1/8">1/8</option><option value="1/16">1/16</option><option value="1/32">1/32</option><option value="1/16t">1/16 triplet</option></select></label>
+        <label class="check"><input id="soCount" type="checkbox"> One bar of clicks before recording</label>
+        <label class="check"><input id="soRecAll" type="checkbox"> Record every instrument (no track armed = each instrument goes to its first track)</label>
+        <label class="check"><input id="soFollowExt" type="checkbox"> Follow the BeatStep: its Play/Stop start and stop the song, its clock sets the tempo</label>
+        <label class="check"><input id="soLat" type="checkbox"> Make up for the output delay when recording</label>
+      </div>
+      <h3>Files</h3>
+      <div class="row">
+        <button id="soNew" class="btn" type="button">New song</button>
+        <button id="soDemo" class="btn" type="button">Load the demo song</button>
+        <button id="soSave" class="btn" type="button">Save project</button>
+        <button id="soOpen" class="btn" type="button">Open project</button>
+        <button id="soExportMidi" class="btn" type="button">Export MIDI</button>
+        <button id="soImportMidi" class="btn" type="button">Import MIDI</button>
+        <button id="soWav" class="btn primary" type="button">Export WAV</button>
+      </div>
+      <p class="hint">A project keeps the song and every sound setting. MIDI files open in any DAW; MIDI from a DAW comes in as tracks (channel 10 or "drum" in the name becomes Drums).</p>
+    </div>
+  </section>
+
   <!-- ============================== SOUND ============================= -->
   <section class="view sound" id="view-sound" role="tabpanel" hidden>
-    <div class="cards">
+    <div class="sound-bar">
+      <div class="seg" id="soundMode" role="radiogroup" aria-label="Sound page">
+        <button type="button" role="radio" data-mode="basic" aria-checked="true">Basic</button>
+        <button type="button" role="radio" data-mode="advanced" aria-checked="false">Advanced</button>
+      </div>
+      <div class="chips" id="advInst" role="radiogroup" aria-label="Instrument" hidden></div>
+      <label class="check inline" id="advHwWrap" hidden><input type="checkbox" id="advHw"> BeatStep knobs control this page</label>
+    </div>
+    <div class="cards" id="basicCards">
       <article class="card" id="card-bass" data-inst="bass">
         <header class="card-head"><span class="led"></span><h2>Bass</h2><span class="src">SEQ1</span></header>
         <div class="chips presets" role="radiogroup" aria-label="Bass sound"></div>
@@ -94,20 +186,20 @@
         </div>
       </article>
     </div>
+    <div class="adv" id="advPanel" hidden></div>
   </section>
 
   <!-- ============================ VISUALIZER =========================== -->
   <section class="view viz-view" id="view-viz" role="tabpanel" hidden>
     <div class="viz-bar">
-      <div class="chips" role="radiogroup" aria-label="Visualizer view">
-        <button type="button" role="radio" data-mode="rings" aria-checked="true">Rings</button>
-        <button type="button" role="radio" data-mode="spectrum" aria-checked="false">Spectrum</button>
-        <button type="button" role="radio" data-mode="scope" aria-checked="false">Scope</button>
+      <div class="chips" id="vizModes" role="radiogroup" aria-label="Visualizer view"></div>
+      <div class="viz-opts">
+        <label class="field inline">Colours <select id="vizTheme"><option value="ember">Ember</option><option value="ice">Ice</option><option value="neon">Neon</option><option value="mono">Mono</option></select></label>
+        <label class="field inline">Sensitivity <input type="range" id="vizGain" min="-18" max="18" step="1"></label>
+        <button id="vizHud" class="toggle" type="button" aria-pressed="true">Info</button>
+        <button id="vizFull" class="btn" type="button">Full screen</button>
       </div>
-      <div class="legend" aria-hidden="true">
-        <span style="--c:#ff5c3c">Bass</span><span style="--c:#ffb347">Melody</span><span style="--c:#ffd678">Handpan</span><span style="--c:#7fd6ff">Drums</span>
-      </div>
-      <button id="vizFull" class="btn" type="button">Full screen</button>
+      <div class="legend" id="vizLegend" aria-hidden="true"></div>
     </div>
     <canvas id="viz" class="viz" aria-label="Sound visualizer"></canvas>
   </section>
@@ -163,5 +255,8 @@
 <script src="synth-engine.js"></script>
 <script src="visualizer.js"></script>
 <script src="app.js"></script>
+<script src="advanced.js"></script>
+<script src="midifile.js"></script>
+<script src="studio.js"></script>
 </body>
 </html>

@@ -74,7 +74,7 @@ with sync_playwright() as p:
 
     page.tap("#demoBtn"); time.sleep(2.2)
     page.screenshot(path=f"{OUT}/t1-play.png")
-    for v in ("sound", "viz", "setup"):
+    for v in ("studio", "sound", "viz", "setup"):
         page.tap(f".tabs button[data-view={v}]"); time.sleep(0.9)
         page.screenshot(path=f"{OUT}/t-{v}.png")
     # a knob drag on the Sound view
@@ -88,6 +88,40 @@ with sync_playwright() as p:
     print("after knob then preset:", page.evaluate("window.__app.state.bass.preset"))
     page.tap("#demoBtn")
     time.sleep(0.6)
+
+    # advanced page: every instrument renders, a knob drag changes a real parameter
+    page.tap(".tabs button[data-view=sound]")
+    page.tap("#soundMode button[data-mode=advanced]")
+    for inst in ("melody", "drums", "hand", "master", "bass"):
+        page.tap(f"#advInst button[data-inst={inst}]"); time.sleep(0.15)
+    page.select_option("#advPanel .sec-filter select", "lp24")
+    x, y = center(page, "#advPanel .sec-filter .dialw >> nth=0")
+    touch(page, [(x, y)], "touchStart"); touch(page, [(x, y + 80)], "touchMove"); touch(page, [], "touchEnd")
+    adv = page.evaluate("window.__app.state.bass.adv")
+    assert adv["fltType"] == "lp24" and adv["cutoff"] < 2400, adv
+    page.screenshot(path=f"{OUT}/t-advanced.png")
+    page.tap("#soundMode button[data-mode=basic]")
+
+    # visualizer: every mode draws without errors
+    page.tap(".tabs button[data-view=viz]")
+    for m in page.evaluate("VIZ_MODES.map(m => m[0])"):
+        page.tap(f"#vizModes button[data-mode={m}]"); time.sleep(0.25)
+
+    # studio: play, draw a note, record from MIDI, undo
+    page.tap(".tabs button[data-view=studio]"); time.sleep(0.3)
+    page.tap("#stTracks .trow[data-i='2']")
+    n0 = page.evaluate("Studio.song().tracks[2].notes.length")
+    bb = page.locator("#stRoll").bounding_box()
+    page.tap("#stRoll", position={"x": bb["width"] * 0.6, "y": bb["height"] * 0.45})
+    assert page.evaluate("Studio.song().tracks[2].notes.length") == n0 + 1
+    page.tap("#stUndo")
+    assert page.evaluate("Studio.song().tracks[2].notes.length") == n0
+    page.evaluate("Studio.song().countIn = false")
+    page.tap("#stRec"); time.sleep(0.3)
+    page.evaluate("handleMidi([0x90, 40, 100])"); time.sleep(0.3); page.evaluate("handleMidi([0x80, 40, 0])")
+    page.tap("#stStop"); time.sleep(0.2)
+    assert page.evaluate("Studio.song().tracks[1].notes.some(n => n.n === 40 && n.l > 0.2)"), "recording failed"
+    page.screenshot(path=f"{OUT}/t-studio.png")
 
     # offline: reload through the service worker
     page.wait_for_function("navigator.serviceWorker.controller !== null || navigator.serviceWorker.ready.then(() => true)")
@@ -107,6 +141,8 @@ with sync_playwright() as p:
     page.screenshot(path=f"{OUT}/p-play.png", full_page=True)
     page.tap(".tabs button[data-view=sound]"); time.sleep(0.4)
     page.screenshot(path=f"{OUT}/p-sound.png", full_page=True)
+    page.tap(".tabs button[data-view=studio]"); time.sleep(0.4)
+    page.screenshot(path=f"{OUT}/p-studio.png")
     browser.close()
 
 srv.shutdown()
