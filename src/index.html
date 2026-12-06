@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f1013">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="A groovebox synth for the Arturia BeatStep Pro: bass, melody, handpan and drums, all synthesized.">
+<title>BeatStep Synth</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><i></i><i class="on"></i><i class="on"></i><i></i></span>
+    <b>BeatStep Synth</b>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button role="tab" type="button" data-view="play" aria-selected="true">Play</button>
+    <button role="tab" type="button" data-view="sound" aria-selected="false">Sound</button>
+    <button role="tab" type="button" data-view="viz" aria-selected="false">Visualizer</button>
+    <button role="tab" type="button" data-view="setup" aria-selected="false">Setup</button>
+  </nav>
+  <div class="status">
+    <span id="midiChip" class="chip" title="BeatStep connection">No BeatStep</span>
+    <span id="tempoChip" class="chip muted" hidden></span>
+    <button id="demoBtn" class="btn" type="button" aria-pressed="false">Demo</button>
+    <button id="panicBtn" class="btn" type="button" aria-label="Stop all sound" title="Stop all sound">■</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============================== PLAY ============================== -->
+  <section class="view play" id="view-play" role="tabpanel">
+    <div class="play-top">
+      <div class="pan-wrap">
+        <div class="handpan" id="handpan" aria-label="Handpan"></div>
+        <div class="pan-caption"><span id="panScaleLabel"></span></div>
+      </div>
+      <div class="pads-wrap">
+        <div class="pads-head">
+          <div class="chips" id="kitChips" role="radiogroup" aria-label="Drum kit"></div>
+        </div>
+        <div class="pads" id="pads" aria-label="Drum pads"></div>
+      </div>
+    </div>
+    <div class="keys-wrap">
+      <div class="keys-side">
+        <div class="seg" role="radiogroup" aria-label="Keys play">
+          <button type="button" role="radio" data-target="melody" aria-checked="true">Melody</button>
+          <button type="button" role="radio" data-target="bass" aria-checked="false">Bass</button>
+        </div>
+        <div class="oct">
+          <button type="button" class="btn small" id="octDown" aria-label="Octave down">−</button>
+          <span id="octLabel">C4</span>
+          <button type="button" class="btn small" id="octUp" aria-label="Octave up">+</button>
+        </div>
+      </div>
+      <div class="keys" id="keys" aria-label="Keyboard"></div>
+    </div>
+  </section>
+
+  <!-- ============================== SOUND ============================= -->
+  <section class="view sound" id="view-sound" role="tabpanel" hidden>
+    <div class="cards">
+      <article class="card" id="card-bass" data-inst="bass">
+        <header class="card-head"><span class="led"></span><h2>Bass</h2><span class="src">SEQ1</span></header>
+        <div class="chips presets" role="radiogroup" aria-label="Bass sound"></div>
+        <div class="knobs4"></div>
+      </article>
+      <article class="card" id="card-melody" data-inst="melody">
+        <header class="card-head"><span class="led"></span><h2>Melody</h2><span class="src">SEQ2</span></header>
+        <div class="chips presets" role="radiogroup" aria-label="Melody sound"></div>
+        <div class="knobs4"></div>
+      </article>
+      <article class="card" id="card-drums" data-inst="drums">
+        <header class="card-head"><span class="led"></span><h2>Drums</h2><span class="src">DRUM</span></header>
+        <div class="chips presets" role="radiogroup" aria-label="Drum kit"></div>
+        <div class="knobs4"></div>
+      </article>
+      <article class="card" id="card-master" data-inst="master">
+        <header class="card-head"><span class="led"></span><h2>Master</h2></header>
+        <div class="knobs4"></div>
+      </article>
+      <article class="card wide" id="card-hand" data-inst="hand">
+        <header class="card-head"><span class="led"></span><h2>Handpan</h2><span class="src">pads</span></header>
+        <div class="hand-row">
+          <label class="field">Scale <select id="scaleSel"></select></label>
+          <label class="field">Root <select id="rootSel"></select></label>
+          <div class="knobs4"></div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============================ VISUALIZER =========================== -->
+  <section class="view viz-view" id="view-viz" role="tabpanel" hidden>
+    <div class="viz-bar">
+      <div class="chips" role="radiogroup" aria-label="Visualizer view">
+        <button type="button" role="radio" data-mode="rings" aria-checked="true">Rings</button>
+        <button type="button" role="radio" data-mode="spectrum" aria-checked="false">Spectrum</button>
+        <button type="button" role="radio" data-mode="scope" aria-checked="false">Scope</button>
+      </div>
+      <div class="legend" aria-hidden="true">
+        <span style="--c:#ff5c3c">Bass</span><span style="--c:#ffb347">Melody</span><span style="--c:#ffd678">Handpan</span><span style="--c:#7fd6ff">Drums</span>
+      </div>
+      <button id="vizFull" class="btn" type="button">Full screen</button>
+    </div>
+    <canvas id="viz" class="viz" aria-label="Sound visualizer"></canvas>
+  </section>
+
+  <!-- ============================== SETUP ============================= -->
+  <section class="view setup" id="view-setup" role="tabpanel" hidden>
+    <div class="setup-grid">
+      <article class="card">
+        <h2>BeatStep Pro</h2>
+        <p class="hint">Connect it with a USB-C adapter (OTG). If it doesn't light up, the tablet isn't giving it enough power: use a powered USB hub.</p>
+        <div class="row"><button id="connectBtn" class="btn primary" type="button">Connect</button><span id="midiDetail" class="hint"></span></div>
+        <ul id="inputList" class="inputs"></ul>
+        <h3>MIDI channels</h3>
+        <div class="routing" id="routing"></div>
+        <p class="hint">BeatStep defaults: SEQ1 → 1, SEQ2 → 2, DRUM → 10. In CNTRL mode, pads on any other channel play the handpan.</p>
+      </article>
+
+      <article class="card">
+        <h2>Knobs and pads</h2>
+        <p class="hint">Press <b>CNTRL</b> on the BeatStep, then teach the app your controls once. Top row of knobs: Bass and Melody. Bottom row: Drums and Master.</p>
+        <div class="row">
+          <button id="learnKnobs" class="btn" type="button">Learn knobs</button>
+          <button id="learnPads" class="btn" type="button">Learn pads</button>
+          <button id="clearMap" class="btn ghost" type="button">Forget all</button>
+        </div>
+        <div id="learnBanner" class="banner" hidden></div>
+        <table class="map" id="mapTable"></table>
+      </article>
+
+      <article class="card">
+        <h2>App</h2>
+        <label class="check"><input type="checkbox" id="wakeLock"> Keep the screen on while the app is open</label>
+        <div class="row"><button id="installBtn" class="btn primary" type="button" hidden>Install app</button></div>
+        <p class="hint" id="installHint">To install: open the Chrome menu (⋮) → <b>Add to home screen</b> / <b>Install app</b>. It then opens full screen and works offline.</p>
+        <h3>Audio</h3>
+        <p class="hint" id="latency">Start the sound to see the delay.</p>
+        <p class="hint">Use wired or USB headphones or the tablet speakers. Bluetooth adds a delay you can hear.</p>
+        <p class="hint about"><span id="version"></span> · Synthesized sound, no samples · <a href="https://github.com/cristi-visan/beatstep-synth" target="_blank" rel="noopener">Source</a></p>
+      </article>
+    </div>
+  </section>
+</main>
+
+<div id="startOverlay" class="start-overlay">
+  <button id="startBtn" type="button" class="start-btn">
+    <span class="logo big" aria-hidden="true"><i></i><i class="on"></i><i class="on"></i><i></i></span>
+    <b>Tap to start</b>
+    <span>Sound starts after a tap</span>
+  </button>
+</div>
+<div id="toasts" class="toasts" aria-live="assertive"></div>
+
+<script src="synth-engine.js"></script>
+<script src="visualizer.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
